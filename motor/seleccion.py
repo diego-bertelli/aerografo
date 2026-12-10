@@ -17,6 +17,7 @@ import os
 
 import numpy as np
 from PIL import Image, ImageFilter
+from motor import ganchos
 
 CARPETA = "SAM2"
 VERSION = "sam2.1-tiny-w8"
@@ -48,7 +49,7 @@ def hay_motor():
 
 
 def buscar():
-    env = os.environ.get(ENV)
+    env = ganchos.env(ENV)
     if env:
         if env.lower().endswith(".py"):
             return env if os.path.isfile(env) else None

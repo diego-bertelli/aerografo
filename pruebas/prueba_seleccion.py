@@ -64,7 +64,22 @@ chequear(p.mascara is not None and p.mascara_modelo == "objeto" and p.estado["fo
 chequear(p.seleccion is None and p.version > v0, "la selección se consume")
 p.deshacer()
 chequear(p.estado["fondo"]["modo"] == "ninguno", "deshacer vuelve el fondo")
-chequear(p.info()["tiene_mascara"] and p.info()["mascara_modelo"] == "objeto", "info cuenta la máscara de objeto")
+chequear(not p.info()["tiene_mascara"], "deshacer también saca la máscara de objeto")
+p.rehacer()
+chequear(p.info()["tiene_mascara"] and p.info()["mascara_modelo"] == "objeto", "rehacer la devuelve (info cuenta la máscara de objeto)")
+p.deshacer()
+
+# con el fondo ya quitado: «dejar solo lo elegido» es un paso y deshacer vuelve a la máscara anterior
+import numpy as _np
+p.mascara, p.mascara_modelo = _np.full((p.original.height, p.original.width), 255, "uint8"), "persona"
+viejo = p.estado["mascara"] = p._guardar_mascara(p.mascara, "persona")
+p.estado["fondo"]["modo"] = "transparente"
+p.seleccionar([(0.25, 0.5, True)])
+n = len(p._deshacer)
+p.seleccion_como_fondo()
+chequear(len(p._deshacer) == n + 1 and p.mascara_modelo == "objeto", "dejar solo lo elegido suma un paso al historial")
+p.deshacer()
+chequear(p.mascara_modelo == "persona" and p.mascara.min() == 255 and p.estado["mascara"] == viejo, "deshacer devuelve la máscara de antes")
 
 # borrar lo elegido (borra con el modelo de mentira: ver falso_borrar.py)
 p2 = Proyecto(foto(), "g")

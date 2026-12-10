@@ -209,7 +209,7 @@ function armarFondo() {
   $('#f-tipo').onchange = () => { pintarFondo.tocado = true; pintarFondo(); };
   $('#f-quitar').onclick = async () => {
     const b = $('#f-quitar'); b.disabled = true; b.textContent = 'Separando…'; $('#cargando').hidden = false;
-    await enCola(async () => { try { const d = await api('quitar_fondo', { modelo: $('#f-tipo').value }); ponerProyecto(d.proyecto); } catch (e) { avisar(e.message, true); } });
+    await enCola(async () => { try { const d = await api('quitar_fondo', { modelo: $('#f-tipo').value, recalcular: true }); ponerProyecto(d.proyecto); } catch (e) { avisar(e.message, true); } });
     $('#cargando').hidden = true; pintarFondo();
   };
 }

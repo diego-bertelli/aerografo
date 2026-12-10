@@ -22,6 +22,7 @@ import sys
 import tempfile
 
 from PIL import Image
+from motor import ganchos
 
 MODELOS = {"foto": "realesrgan-x4plus", "dibujo": "realesrgan-x4plus-anime"}
 FACTORES = (1, 2, 4)
@@ -40,7 +41,7 @@ def _programas():
 
 
 def buscar():
-    env = os.environ.get(ENV)
+    env = ganchos.env(ENV)
     if env:
         return env if os.path.isfile(env) else None
     aqui = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

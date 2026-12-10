@@ -23,6 +23,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from motor import fondo as _fondo
+from motor import ganchos
 
 MODELO = {"archivo": "lama_fp32.onnx", "carpeta": "LaMa", "env": "AEROGRAFO_BORRAR", "nombre": "LaMa",
           "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6", "tam": 208044816}
@@ -38,7 +39,7 @@ class ErrorBorrar(RuntimeError):
 
 
 def buscar():
-    env = os.environ.get(ENV)
+    env = ganchos.env(ENV)
     if env:
         return env if os.path.isfile(env) else None
     aqui = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,7 +63,7 @@ def falta():
 
 
 def _verificar(ruta):
-    if ruta in _verificados or os.environ.get(ENV):
+    if ruta in _verificados or ganchos.env(ENV):
         return
     if os.path.getsize(ruta) != MODELO["tam"]:
         raise ErrorBorrar("El modelo %s no tiene el tamaño esperado: bajalo de nuevo." % MODELO["nombre"])
@@ -148,6 +149,20 @@ def _ventana(caja, ancho, alto):
     return vx, vy, vx + lado, vy + lado
 
 
+def _partir(caja, ancho, alto):
+    """Un trazo largo no entra en una sola ventana (que no puede pasar del lado corto de la foto): se corta a lo largo en tramos.
+    Devuelve [(caja, recortado)]; `recortado` es True si la caja es un tramo (hay que borrar solo lo pintado dentro de ella)."""
+    x0, y0, x1, y1 = caja
+    tope = max(LADO // 2, int((min(ancho, alto) - 32) / 1.8))
+    if max(x1 - x0, y1 - y0) <= tope:
+        return [(caja, False)]
+    tramos = []
+    for ax in range(x0, x1, tope):
+        for ay in range(y0, y1, tope):
+            tramos.append(((ax, ay, min(ax + tope, x1), min(ay + tope, y1)), True))
+    return tramos
+
+
 def rellenar(img, mascara, gpu=None, cancelar=None):
     """img: PIL RGB. mascara: PIL «L» del mismo tamaño (blanco = borrar). Devuelve [(caja, PIL RGB)] con lo que hay que pegar
     en cada caja de la foto. No modifica `img`."""
@@ -165,13 +180,19 @@ def rellenar(img, mascara, gpu=None, cancelar=None):
     ancho, alto = img.size
     trabajo = img.convert("RGB").copy()      # va recibiendo los rellenos: el segundo grupo ya ve el primero
     resultado = []
-    for caja in grupos(pintado):
+    trozos = [t for caja in grupos(pintado) for t in _partir(tuple(caja), ancho, alto)]
+    for caja, tramo in trozos:
         if cancelar is not None and cancelar():
             raise ErrorBorrar("Cancelado.")
         v = _ventana(caja, ancho, alto)
         lado = v[2] - v[0]
         recorte = trabajo.crop(v)
-        marca = Image.fromarray(np.uint8(pintado[v[1]:v[3], v[0]:v[2]]) * 255, "L")
+        pint = pintado[v[1]:v[3], v[0]:v[2]]
+        if tramo:                       # de un trazo largo, cada tramo borra solo lo suyo
+            solo = np.zeros_like(pint)
+            solo[caja[1] - v[1]:caja[3] - v[1], caja[0] - v[0]:caja[2] - v[0]] = pint[caja[1] - v[1]:caja[3] - v[1], caja[0] - v[0]:caja[2] - v[0]]
+            pint = solo
+        marca = Image.fromarray(np.uint8(pint) * 255, "L")
         chica_img = np.asarray(recorte.resize((LADO, LADO), Image.Resampling.LANCZOS))
         chica_marca = marca.resize((LADO, LADO), Image.Resampling.BILINEAR)
         m = np.asarray(chica_marca.filter(ImageFilter.MaxFilter(7))) > 20     # un poco más ancha que lo pintado

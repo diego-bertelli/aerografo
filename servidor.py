@@ -288,7 +288,7 @@ def crear(puerto=0, token=None):
                     return self._error("La máscara no es una imagen válida.")
                 p.borrar(m)
             elif op == "quitar_fondo":
-                p.quitar_fondo(c.get("modelo", "persona"))
+                p.quitar_fondo(c.get("modelo", "persona"), recalcular=bool(c.get("recalcular", False)))
             elif op == "seleccionar":
                 def _num(v):
                     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v <= 1

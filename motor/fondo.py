@@ -19,6 +19,7 @@ import os
 
 import numpy as np
 from PIL import Image
+from motor import ganchos
 
 MODELOS = {
     "persona": {"archivo": "rvm_mobilenetv3_fp32.onnx", "carpeta": "RVM", "env": "AEROGRAFO_FONDO", "nombre": "RobustVideoMatting"},
@@ -51,7 +52,7 @@ def _datos(modelo):
 def buscar(modelo="persona"):
     """Ruta del modelo instalado, o None."""
     d = _datos(modelo)
-    env = os.environ.get(d["env"])
+    env = ganchos.env(d["env"])
     if env:
         return env if os.path.isfile(env) else None
     aqui = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -90,7 +91,7 @@ def disponibles():
 def _verificar(modelo, ruta):
     """Comprueba el tamaño y el SHA-256 de un modelo bajado de internet, una vez por programa."""
     d = MODELOS[modelo]
-    if "sha256" not in d or ruta in _verificados or os.environ.get(d["env"]):
+    if "sha256" not in d or ruta in _verificados or ganchos.env(d["env"]):
         return
     if os.path.getsize(ruta) != d["tam"]:
         raise ErrorFondo("El modelo %s no tiene el tamaño esperado: bajalo de nuevo." % d["nombre"])

@@ -47,7 +47,7 @@ FONDO_DEFECTO = {"modo": "ninguno", "color": "#ffffff", "cuanto": 0.5, "borde": 
 
 
 def estado_defecto():
-    return {"geo": dict(GEO_DEFECTO), "aj": dict(AJ_DEFECTO), "fondo": dict(FONDO_DEFECTO), "retoques": 0, "capas": []}
+    return {"geo": dict(GEO_DEFECTO), "aj": dict(AJ_DEFECTO), "fondo": dict(FONDO_DEFECTO), "retoques": 0, "mascara": 0, "capas": []}
 
 
 class ErrorImagen(ValueError):
@@ -70,12 +70,16 @@ def normalizar(estado):
     fondo = estado.get("fondo", {})
     if not isinstance(aj, dict) or not isinstance(geo, dict) or not isinstance(fondo, dict):
         raise ErrorImagen("Estado inválido.")
-    if set(estado) - {"aj", "geo", "fondo", "retoques", "capas"}:
+    if set(estado) - {"aj", "geo", "fondo", "retoques", "mascara", "capas"}:
         raise ErrorImagen("Estado inválido.")
     retoques = estado.get("retoques", 0)
     if isinstance(retoques, bool) or not isinstance(retoques, int) or retoques < 0:
         raise ErrorImagen("«retoques» tiene que ser un entero que no sea negativo.")
     limpio["retoques"] = retoques
+    mascara = estado.get("mascara", 0)
+    if isinstance(mascara, bool) or not isinstance(mascara, int) or mascara < 0:
+        raise ErrorImagen("«mascara» tiene que ser un entero que no sea negativo.")
+    limpio["mascara"] = mascara          # cuál de las máscaras de «quitar el fondo» usa este paso del historial (0 = ninguna)
     try:
         limpio["capas"] = capas.normalizar(estado.get("capas", []))
     except capas.ErrorCapas as e:
@@ -147,7 +151,15 @@ def preparar(img):
         return img.convert("RGBA")
     if img.mode in ("I;16", "I", "F"):
         arr = np.asarray(img, dtype=np.float32)
-        top = float(arr.max()) or 1.0
+        # el blanco es el máximo del formato, no el de esta foto: si no, una foto casi negra salía clara
+        pico = float(arr.max())
+        if img.mode == "I;16":
+            top = 65535.0
+        elif img.mode == "I":
+            top = 255.0 if pico <= 255 else 65535.0 if pico <= 65535 else pico
+        else:
+            top = 1.0 if pico <= 1.0 else 255.0 if pico <= 255 else pico
+        top = top or 1.0
         return Image.fromarray(np.uint8(np.clip(arr / top * 255.0, 0, 255))).convert("RGB")
     return img.convert("RGB")
 

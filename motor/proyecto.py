@@ -15,7 +15,7 @@ import tempfile
 import threading
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFile, ImageFilter
 
 from motor import formatos, ampliar as _ampliar, capas as _capas, borrar as _borrar, fondo as _fondo, imagen, seleccion as _seleccion
 
@@ -37,6 +37,26 @@ def nombre_seguro(nombre):
     return (base or "foto")[:120]
 
 
+_CANDADO_NOMBRES = threading.Lock()
+
+
+def _exif_con_medidas(crudo, tam):
+    """El EXIF copiado con el ancho y el alto de la foto que se guarda (no los de la original)."""
+    ex = Image.Exif()
+    try:
+        ex.load(crudo)
+    except Exception:
+        return crudo
+    for etiqueta, valor in ((256, tam[0]), (257, tam[1])):
+        if etiqueta in ex:
+            ex[etiqueta] = valor
+    sub = ex.get_ifd(0x8769)
+    for etiqueta, valor in ((40962, tam[0]), (40963, tam[1])):
+        if etiqueta in sub:
+            sub[etiqueta] = valor
+    return ex.tobytes()
+
+
 class Proyecto:
     def __init__(self, img, nombre="foto", metadatos=None):
         self.original = imagen.preparar(img)
@@ -44,14 +64,18 @@ class Proyecto:
         self.estado = imagen.estado_defecto()
         self._deshacer, self._rehacer = [], []
         self._base_vista = imagen.reducir(self.original, LADO_VISTA)
-        self._icc = img.info.get("icc_profile")
+        # un perfil CMYK no sirve en una foto que se guarda en RGB: otro programa la vería con colores mal
+        self._icc = img.info.get("icc_profile") if img.mode != "CMYK" else None
         self._exif = metadatos
         self.mascara = None                    # la de «quitar el fondo»; se calcula una vez y se reusa
         self.parches = []                      # retoques de «borrar objetos»: cada uno es una lista de (caja, antes, después)
         self._aplicados = 0                    # cuántos de esos parches están pegados en self.original ahora
         self.imagenes = {}                     # imágenes de las capas de tipo «imagen»: id → PIL RGBA (nunca se sacan: así deshacer vuelve)
         self._sig_imagen = 0
-        self.mascara_modelo = None             # con qué modelo se calculó: «persona» o «general»
+        self.mascara_modelo = None             # con qué modelo se calculó: «persona», «general» u «objeto»
+        self._mascaras = {}                    # id → (máscara, modelo): cada paso del historial recuerda la suya, así deshacer la devuelve
+        self._sig_mascara = 0
+        self._cache_mascara = None             # (máscara, modelo, retoques) de la última calculada: sirve si nada cambió
         self.seleccion = None                  # máscara (uint8 0/255) del objeto elegido tocándolo, con el tamaño de la copia de trabajo
         self._selector = None                  # SAM 2 con la foto ya mirada (tarda unos segundos: se hace una vez)
         self._selector_clave = None            # con qué retoques estaba la foto cuando se miró
@@ -205,8 +229,25 @@ class Proyecto:
             self.version += 1
             return True
 
+    def _guardar_mascara(self, m, modelo):
+        self._sig_mascara += 1
+        self._mascaras[self._sig_mascara] = (m, modelo)
+        return self._sig_mascara
+
+    def _paso(self, nuevo):
+        """Pone `nuevo` como estado actual y lo suma al historial (si cambió). Con el candado tomado."""
+        if nuevo == self.estado:
+            return
+        self._deshacer.append(self.estado)
+        del self._deshacer[:-TOPE_HISTORIAL]
+        self._rehacer.clear()
+        self.estado = nuevo
+
     def _sincronizar(self):
-        """Pega o saca parches de self.original hasta que haya `estado['retoques']`, y rehace la copia chica de la vista."""
+        """Pega o saca parches de self.original hasta que haya `estado['retoques']`, y rehace la copia chica de la vista.
+        También vuelve a poner la máscara del fondo que corresponde a ese paso."""
+        m = self._mascaras.get(self.estado["mascara"])
+        self.mascara, self.mascara_modelo = m if m else (None, None)
         quiero = min(self.estado["retoques"], len(self.parches))
         cambio = quiero != self._aplicados
         while self._aplicados < quiero:
@@ -269,8 +310,11 @@ class Proyecto:
             self._exigir_seleccion()
             self.mascara, self.mascara_modelo = self.seleccion.copy(), "objeto"
             self.seleccion = None
-            if self.estado["fondo"]["modo"] == "ninguno":
-                self.cambiar({"fondo": {"modo": "transparente"}})
+            nuevo = copy.deepcopy(self.estado)
+            nuevo["mascara"] = self._guardar_mascara(self.mascara, "objeto")
+            if nuevo["fondo"]["modo"] == "ninguno":
+                nuevo["fondo"]["modo"] = "transparente"
+            self._paso(nuevo)         # un paso del historial: Ctrl+Z devuelve la máscara de antes
             self.version += 1
 
     def seleccion_borrar(self, gpu=None):
@@ -309,24 +353,41 @@ class Proyecto:
             nuevo = copy.deepcopy(self.estado)
             nuevo["retoques"] = self._aplicados
             self.estado = nuevo
+            if self.mascara is not None and self.mascara_modelo in _fondo.MODELOS:
+                # la silueta de lo borrado ya no es primer plano: se calcula de nuevo (si no se puede, queda la vieja)
+                try:
+                    m2 = _fondo.mascara(self.original, self.mascara_modelo, gpu=gpu)
+                    self.mascara = m2
+                    self._cache_mascara = (m2, self.mascara_modelo, self._aplicados)
+                    nuevo["mascara"] = self._guardar_mascara(m2, self.mascara_modelo)
+                except Exception:
+                    pass
             self._base_vista = imagen.reducir(self.original, LADO_VISTA)
             self.version += 1
 
-    def quitar_fondo(self, modelo="persona", gpu=None):
+    def quitar_fondo(self, modelo="persona", gpu=None, recalcular=False):
         """Calcula la máscara (unos segundos) y pone el fondo en transparente. Si ya había una calculada con otro modelo,
         la cambia. Es un paso del historial."""
         if modelo not in _fondo.MODELOS:
             raise ErrorProyecto("No conozco ese modelo para quitar el fondo.")
-        if self.mascara is None or self.mascara_modelo != modelo:
+        with self.candado:
+            c = self._cache_mascara
+            m = c[0] if c and c[1] == modelo and c[2] == self._aplicados and not recalcular else None
+            foto = self.original
+        if m is None:
             try:
-                m = _fondo.mascara(self.original, modelo, gpu=gpu)
+                m = _fondo.mascara(foto, modelo, gpu=gpu)
             except _fondo.ErrorFondo as e:
                 raise ErrorProyecto(str(e))
-            with self.candado:
-                self.mascara, self.mascara_modelo = m, modelo
         with self.candado:
-            if self.estado["fondo"]["modo"] == "ninguno":
-                self.cambiar({"fondo": {"modo": "transparente"}})
+            self._cache_mascara = (m, modelo, self._aplicados)
+            self.mascara, self.mascara_modelo = m, modelo
+            nuevo = copy.deepcopy(self.estado)
+            if recalcular or self.mascara is not m or self.estado["mascara"] == 0:
+                nuevo["mascara"] = self._guardar_mascara(m, modelo)       # si ya es la que se está usando, no se guarda otra
+            if nuevo["fondo"]["modo"] == "ninguno":
+                nuevo["fondo"]["modo"] = "transparente"
+            self._paso(nuevo)
             self.version += 1
 
     # ------------------------------------------------------------------------------------------------ imágenes
@@ -415,27 +476,30 @@ class Proyecto:
         if self._icc:
             opciones["icc_profile"] = self._icc
         if metadatos and self._exif:
-            opciones["exif"] = self._exif
+            opciones["exif"] = _exif_con_medidas(self._exif, img.size)
         if formato == "jpg":
             if img.mode == "RGBA":
                 fondo = Image.new("RGB", img.size, (255, 255, 255))
                 fondo.paste(img, mask=img.getchannel("A"))
                 img = fondo
-            opciones.update(quality=calidad, optimize=True, subsampling=0 if calidad >= 90 else 2)
+            opciones.update(quality=calidad, optimize=True, subsampling=0 if calidad >= 90 else 2, comment=b"")   # sin el comentario del original
+            # Pillow reserva un bloque fijo para el JPG optimizado; una foto con grano pesa más y falla con «broken data stream»
+            ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, img.size[0] * img.size[1] * 4 + (1 << 20))
         else:
             opciones.update(optimize=False, compress_level=6)
         base = nombre_seguro(nombre or self.nombre)
-        n = 1
-        while True:
-            destino = os.path.join(carpeta, "%s-v%d%s" % (base, n, ext))
-            if not os.path.exists(destino):
-                break
-            n += 1
         fd, parcial = tempfile.mkstemp(prefix=base + ".", suffix=".parcial", dir=carpeta)
         os.close(fd)
         try:
             img.save(parcial, nombre_pil, **opciones)
-            os.replace(parcial, destino)   # nunca queda un archivo a medias con el nombre final
+            with _CANDADO_NOMBRES:          # elegir el nombre y ponerlo es un solo paso: dos exportaciones no se pisan
+                n = 1
+                while True:
+                    destino = os.path.join(carpeta, "%s-v%d%s" % (base, n, ext))
+                    if not os.path.exists(destino):
+                        break
+                    n += 1
+                os.replace(parcial, destino)   # nunca queda un archivo a medias con el nombre final
         except OSError as e:
             raise ErrorProyecto("No pude guardar la foto: %s" % (e.strerror or e))
         finally:
