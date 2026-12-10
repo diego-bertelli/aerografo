@@ -69,10 +69,14 @@ def crear(puerto=0, token=None):
 
         # ------------------------------------------------------------------ utilidades
         def _responder(self, codigo, cuerpo=b"", tipo="application/json", extra=None):
+            if self.command == "POST" and not getattr(self, "_leido", False) and self.headers.get("Content-Length", "0") not in ("", "0"):
+                self.close_connection = True      # el cuerpo quedó sin leer: la conexión se desfasaría para el pedido que sigue
             self.send_response(codigo)
             self.send_header("Content-Type", tipo)
             self.send_header("Content-Length", str(len(cuerpo)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")      # se le avisa al cliente: si no, reintenta sobre un socket que ya no sirve
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'")
             for k, v in (extra or {}).items():
@@ -87,6 +91,7 @@ def crear(puerto=0, token=None):
             self._json({"ok": False, "error": mensaje}, codigo)
 
         def _leer(self, tope):
+            self._leido = True
             try:
                 largo = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -173,6 +178,7 @@ def crear(puerto=0, token=None):
 
         # ------------------------------------------------------------------ POST
         def do_POST(self):
+            self._leido = False
             if not self._permitido():
                 return self._error("Pedido no permitido.", 403)
             segs, _ = self._ruta()
@@ -207,14 +213,21 @@ def crear(puerto=0, token=None):
                 crudo = self._leer(TOPE_JSON)
                 if crudo is None:
                     return self._error("Pedido demasiado grande.", 413)
-                cuerpo = json.loads(crudo or b"{}", parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+                try:
+                    cuerpo = json.loads(crudo or b"{}", parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    return self._error("JSON inválido.")
                 if not isinstance(cuerpo, dict):
                     return self._error("El cuerpo tiene que ser un objeto JSON.")
+                if op == "vista":              # la vista con muchas capas no entra en la dirección: se pide por POST
+                    return self._vista({k: [json.dumps(v) if k == "s" else str(v)] for k, v in cuerpo.items() if v is not None})
                 return self._operar(op, cuerpo)
             except (ErrorProyecto, presets.ErrorPreset, ErrorLote) as e:
                 return self._error(str(e))
-            except (ValueError, UnicodeDecodeError):
-                return self._error("JSON inválido.")
+            except (TypeError, KeyError, AttributeError, ValueError, IndexError):
+                return self._error("Pedido inválido: algún dato no es del tipo que se espera.")
+            except Exception:
+                return self._error("Error interno del programa.", 500)
 
         def _operar(self, op, c):
             p = estado.proyecto

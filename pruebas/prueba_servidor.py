@@ -244,6 +244,31 @@ with tempfile.TemporaryDirectory() as tmp:
     del os.environ["AEROGRAFO_DIALOGO"]
     chequear(api("preset_borrar", {"nombre": "Prueba"})[1]["presets"] == [], "preset_borrar")
 
+    # pedidos mal formados: error claro, sin cortar la conexión ni devolver «JSON inválido» de más
+    for op, dato in (("quitar_fondo", {"modelo": ["persona"]}), ("exportar_iniciar", {"formato": ["png"], "carpeta": tmp}),
+                     ("cambiar", {"estado": "no soy un objeto", "cambio": ["x"]}), ("deshacer", {"x": {"a": [1, 2]}})):
+        s, d = api(op, dato)
+        chequear(s in (200, 400, 409) and d.get("ok") is not None, "pedido mal formado a %s: responde ordenado (%s)" % (op, s))
+    s, d = api("quitar_fondo", {"modelo": ["persona"]})
+    chequear(s == 400 and "JSON inv" not in d.get("error", ""), "lista en «modelo»: error propio, no «JSON inválido»")
+    pedir("POST", "/tok/api/subir", foto.getvalue(), {"Content-Type": "application/octet-stream", "X-Nombre": "a.png"})
+    # conexión reusada tras un rechazo con cuerpo sin leer: el pedido que sigue tiene que salir bien
+    c = http.client.HTTPConnection("127.0.0.1", puerto, timeout=20)
+    c.request("POST", "/tok/api/subir", body=b"x" * 5000, headers={"Host": HOST, "Content-Type": "application/json"})
+    r1 = c.getresponse(); r1.read()
+    c.request("POST", "/tok/api/estado", body=b"{}", headers={"Host": HOST, "Content-Type": "application/json"})
+    r2 = c.getresponse(); d2 = r2.read(); c.close()
+    chequear(r1.status == 415 and r2.status == 200 and b'"ok": true' in d2, "tras un 415 con cuerpo sin leer, la conexión no se desfasa")
+    # vista por POST (muchas capas no entran en la dirección)
+    s, h, d = pedir("POST", "/tok/api/vista", json.dumps({"lado": 300, "s": estado.proyecto.estado}).encode(), {"Content-Type": "application/json"})
+    chequear(s == 200 and h["Content-Type"] == "image/jpeg" and d[:2] == b"\xff\xd8", "vista por POST devuelve el JPG")
+    try:
+        s = pedir("GET", "/tok/vista?lado=300&s=" + "x" * 70000)[0]
+    except (ConnectionError, http.client.HTTPException, OSError):
+        s = 414                              # el servidor corta antes de que termine de llegar: también es un rechazo limpio
+    chequear(s in (400, 414), "dirección enorme: rechazo limpio (%s)" % s)
+    chequear(api("estado")[0] == 200, "el servidor sigue atendiendo después")
+
 print()
 print("TODO OK" if not fallas else "FALLARON %d: %s" % (len(fallas), fallas))
 srv.shutdown()

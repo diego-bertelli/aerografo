@@ -12,13 +12,15 @@ Los ajustes son puntuales (cada píxel por separado, salvo la nitidez), así que
 
 import math
 import re
+import warnings
 
 import numpy as np
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from motor import capas
 
-Image.MAX_IMAGE_PIXELS = 400_000_000   # más que esto es casi seguro una bomba de descompresión
+Image.MAX_IMAGE_PIXELS = 200_000_000   # más que esto es casi seguro una bomba de descompresión (un PNG chico puede pedir GB de memoria)
+warnings.simplefilter("error", Image.DecompressionBombWarning)   # entre 1× y 2× el tope Pillow solo avisaría: acá también se rechaza
 
 # nombre: (mínimo, máximo)
 RANGOS = {

@@ -85,15 +85,30 @@ function pedirVista() {
   if (!P) return;
   if (enVuelo) { pendiente = true; return; }
   enVuelo = true; pendiente = false;
-  const mio = ++ticket, url = urlVista(), img = new Image();
+  const mio = ++ticket, img = new Image();
   const fin = () => { enVuelo = false; if (pendiente) pedirVista(); };
-  img.onload = () => {
-    if (mio === ticket) { $('#foto').src = url; histograma(img); colocarMarco(); pintarTrazos(); pintarToques(); pedirCajas(); }
-    fin();
+  let url = urlVista();
+  const listo = () => {
+    img.onload = () => {
+      if (mio === ticket) { $('#foto').src = url; histograma(img); colocarMarco(); pintarTrazos(); pintarToques(); pedirCajas(); }
+      if (url.startsWith('blob:') && urlBlob && urlBlob !== url) URL.revokeObjectURL(urlBlob);
+      if (url.startsWith('blob:')) urlBlob = url;
+      fin();
+    };
+    img.onerror = () => { avisar('No pude preparar la vista previa.', true); fin(); };
+    img.src = url;
   };
-  img.onerror = () => { avisar('No pude preparar la vista previa.', true); fin(); };
-  img.src = url;
+  if (url.length < 6000) { listo(); return; }
+  // con muchas capas la dirección se pasa del límite del servidor: se pide por POST
+  const q = new URL(url, location.href).searchParams, cuerpo = { lado: +q.get('lado') };
+  if (q.get('s')) cuerpo.s = JSON.parse(q.get('s'));
+  for (const k of ['orig', 'sinrec', 'neutra']) if (q.get(k)) cuerpo[k] = q.get(k);
+  fetch(BASE + 'api/vista', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
+    .then(async r => { if (!r.ok) throw new Error(); return r.blob(); })
+    .then(b => { url = URL.createObjectURL(b); listo(); })
+    .catch(() => { avisar('No pude preparar la vista previa.', true); fin(); });
 }
+let urlBlob = null;
 
 function histograma(img) {
   const c = document.createElement('canvas'), w = 200, h = Math.max(1, Math.round(200 * img.naturalHeight / img.naturalWidth));

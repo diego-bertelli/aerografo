@@ -97,7 +97,7 @@ class Proyecto:
             if 274 in exif:
                 del exif[274]                  # el giro ya está aplicado: si no, otros programas la girarían de nuevo
             return cls(img, nombre, exif.tobytes() if len(exif) else None)
-        except Image.DecompressionBombError:
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
             raise ErrorProyecto("La imagen es demasiado grande.")
         except formatos.ErrorFormato as e:
             raise ErrorProyecto(str(e))
@@ -175,7 +175,7 @@ class Proyecto:
         try:
             img = Image.open(io.BytesIO(datos))
             img = imagen.preparar(img)
-        except Image.DecompressionBombError:
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
             raise ErrorProyecto("La imagen es demasiado grande.")
         except Exception as e:
             raise ErrorProyecto("No pude abrir ese archivo como imagen (%s)." % (e.__class__.__name__,))
@@ -414,7 +414,8 @@ class Proyecto:
         with self.candado:
             est = copy.deepcopy(self.estado)
             imgs = dict(self.imagenes)
-        img = imagen.renderizar(self.original, est, True, self.mascara, imgs)
+            foto, masc = self.original.copy(), self.mascara
+        img = imagen.renderizar(foto, est, True, masc, imgs)
         w, h = img.size
         lado = min(lado, w, h)
         x0 = min(max(0, round(cx * w - lado / 2)), w - lado)
@@ -456,8 +457,9 @@ class Proyecto:
         with self.candado:
             est = copy.deepcopy(self.estado)
             imgs = dict(self.imagenes)
+            foto, masc = self.original.copy(), self.mascara     # una copia: deshacer puede estar pegando parches mientras se exporta
         avisar(0.03, "Preparando la foto…")
-        img = imagen.renderizar(self.original, est, True, self.mascara, imgs)
+        img = imagen.renderizar(foto, est, True, masc, imgs)
         if cancelar is not None and cancelar():
             raise ErrorProyecto("Cancelado.")
         if factor > 1:

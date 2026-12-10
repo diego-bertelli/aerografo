@@ -4,7 +4,7 @@ Editor de fotos e imágenes que corre en tu computadora, hermano de [Moviola](ht
 subir nada. El original nunca se modifica: el resultado se guarda siempre como un archivo nuevo (`-v1`, `-v2`…), en **JPG o PNG**
 (nunca WebP).
 
-## Qué hace hoy (0.10.2)
+## Qué hace hoy (0.10.3)
 - Abrir (botón o arrastrando): JPG, PNG, TIFF, BMP, GIF y WebP (se convierte al guardar). Aplica el giro del EXIF.
 - **Luz:** exposición, contraste, luces, sombras. **Color:** temperatura, tinte, saturación, vibración, blanco y negro.
   **Detalle:** nitidez y viñeta. Histograma en vivo. Doble clic en un control lo vuelve a cero.
