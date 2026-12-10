@@ -862,3 +862,14 @@ function iniciar() {
   api('estado').then(d => { if (d.proyecto) ponerProyecto(d.proyecto); }).catch(() => {});
 }
 iniciar();
+
+// El ícono animado se queda quieto si Windows pide menos animaciones (se ve el póster, icono.png).
+(() => {
+  const quieto = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const aplicar = () => document.querySelectorAll('video.logo-animado').forEach(v => {
+    if (quieto.matches) { v.pause(); v.removeAttribute('autoplay'); v.load(); }
+    else { v.play().catch(() => {}); }
+  });
+  aplicar();
+  quieto.addEventListener('change', aplicar);
+})();

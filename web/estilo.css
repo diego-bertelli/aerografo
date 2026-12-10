@@ -32,6 +32,7 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--acento-2);
 .escenario.suelta::after { content: "Soltá la foto"; position: absolute; inset: 10px; display: grid; place-items: center; font-size: 22px;
   border: 2px dashed var(--acento); border-radius: 14px; background: rgba(20,18,17,.85); }
 .vacio__marco { text-align: center; padding: 48px 56px; border: 2px dashed var(--linea); border-radius: 16px; max-width: 520px; }
+.vacio__logo { display: block; margin: 0 auto 14px; width: 96px; height: 96px; border-radius: 22px; }
 .vacio__titulo { font-size: 22px; margin: 0 0 6px; }
 .chico { color: var(--suave); font-size: 12.5px; line-height: 1.45; }
 .lienzo { position: relative; max-width: 100%; max-height: 100%; line-height: 0; user-select: none; }

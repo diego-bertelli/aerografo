@@ -12,7 +12,7 @@ import webbrowser
 
 import servidor
 
-VERSION = "0.10.1"
+VERSION = "0.10.2"
 
 
 def _navegador_como_app():

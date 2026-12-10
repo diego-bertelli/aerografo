@@ -23,7 +23,7 @@ from motor.trabajo import Exportacion
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".png": "image/png", ".svg": "image/svg+xml"}
+         ".png": "image/png", ".webm": "video/webm", ".svg": "image/svg+xml"}
 TOPE_SUBIDA = 400 * 1024 * 1024
 TOPE_JSON = 8 * 1024 * 1024
 TOPE_CAPA = 40 * 1024 * 1024
