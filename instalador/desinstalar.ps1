@@ -13,6 +13,7 @@ foreach ($l in @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\
 }
 # esta carpeta incluye este mismo script: se borra desde un proceso aparte que espera a que termine
 $destinoSeguro = $Destino.Replace("'", "''")      # una ruta con apóstrofo (usuario D'Angelo) rompía el comando
-$cmd = "Start-Sleep 2; Remove-Item -LiteralPath '$destinoSeguro' -Recurse -Force"
+# varios intentos: el antivirus o el Explorador pueden tener un archivo agarrado un momento y Remove-Item se corta a la mitad
+$cmd = "Start-Sleep 2; foreach (`$i in 1..5) { Remove-Item -LiteralPath '$destinoSeguro' -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath '$destinoSeguro')) { break }; Start-Sleep 2 }"
 Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
 Write-Host 'Aerografo se desinstaló. Tus fotos y tus presets no se tocaron.' -ForegroundColor Green
