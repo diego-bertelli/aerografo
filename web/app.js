@@ -830,7 +830,8 @@ function iniciar() {
   $('#e-v').onclick = geo(g => ({ espejo_v: !g.espejo_v }));
   $('#proporcion').onchange = () => { ajustarProporcion(); infoMarco(); };
   $('#r-aplicar').onclick = async () => { await cambiar({ geo: { recorte: rc[2] >= 0.999 && rc[3] >= 0.999 ? null : rc.map(n => +n.toFixed(5)) } }); est = clonar(P.estado); elegirPestana('luz'); refrescarControles(); pedirVista(); };
-  $('#r-quitar').onclick = async () => { await cambiar({ geo: { recorte: null } }); est = clonar(P.estado); rc = [0, 0, 1, 1]; colocarMarco(); refrescarControles(); pedirVista(); };
+  $('#r-quitar').onclick = async () => { await cambiar({ geo: { recorte: null } }); est = clonar(P.estado); elegirPestana('luz'); refrescarControles(); pedirVista(); };
+  $('#r-cancelar').onclick = () => elegirPestana('luz');
   $('#recorte').addEventListener('pointerdown', arrastrarMarco);
 
   const antes = (v) => () => { if (!P || verOriginal === v) return; verOriginal = v; $('#recorte').hidden = v || pestana !== 'recortar'; pedirVista(); };
@@ -868,6 +869,7 @@ function iniciar() {
     if (e.target.matches('input[type=text], select, textarea') || $('#d-exportar').open) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (pestana === 'borrar' && trazos.length && !e.shiftKey) { trazos.pop(); pintarTrazos(); } else simple(e.shiftKey ? 'rehacer' : 'deshacer'); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); simple('rehacer'); }
+    else if (e.key === 'Escape' && pestana === 'recortar') { e.preventDefault(); elegirPestana('luz'); }
     else if (e.key === 'Delete' && pestana === 'capas' && capaSel()) { e.preventDefault(); borrarCapa(); }
     else if ((e.key === 'b' || e.key === 'B') && !e.repeat && !e.ctrlKey) antes(true)();
   });
